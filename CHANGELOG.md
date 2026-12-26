@@ -112,8 +112,14 @@ What you must do:
   - For a private registry, make the file `credentials.toml` in `coor-sessions`.
     Cargo does not read that file of the user in a session any more.
 - **Before a rollback to 0.1.26 or older**, change each `"load"` and `"off"` to a
-  number, and wait for the next host report (one comes every 5 minutes). Without
-  this, the older broker can give no build slot on that host.
+  number, and wait for the next host report (one comes every 5 minutes). Then do
+  the rollback.
+  - Without this, the older broker can answer HTTP 500 to **each build call of
+    the channel**, also for the other hosts. This occurs when no build call came
+    after the last report with a word. In the other case, it only gives no build
+    slot on that host.
+  - To repair it after the rollback, set the number (or remove the setting) on
+    that host. The next host report ends the errors.
 - **If you upgrade from 0.1.25 or older**, do the steps of the
   [0.1.26 upgrade notes](#upgrade-notes-0126) too.
 

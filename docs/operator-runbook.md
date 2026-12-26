@@ -62,6 +62,19 @@ Rollback activates the Worker version from before the last install. It can
 restore an earlier admin secret. Keep its recovery copy. See
 [rollback details](install.md#go-back-after-a-bad-deploy).
 
+**Before a rollback from 0.1.27 or newer to 0.1.26 or older**, do these steps
+in this order:
+
+1. On each host with `build_limit = "load"` or `"off"` in the `[host]` table of
+   `config.toml`, change the word to a number. Do this in each settings folder
+   of the host.
+2. Wait for the next host report. One comes every 5 minutes.
+3. Do the rollback.
+
+If the last report of a host has a word, the older broker can answer HTTP 500
+to each build call of the channel, also for the other hosts. To repair it after
+the rollback, do steps 1 and 2.
+
 To try a change before a release, use a separate checkout of the required
 `main` commit. Build both parts from that same commit, with full git history:
 

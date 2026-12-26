@@ -3333,9 +3333,10 @@ decides on stale and on newer. A lease above a lowered limit stays until it
 ends: the limit only stops new slots.
 
 **No load.** A snapshot with `load_1m: null` does not step the limit. On Windows
-`load_1m` is always `null`: with `load` the limit starts at `cores` and does not
-change, and with `off` the order of the hosts for `any` uses `cores` less the
-used slots. For a limit on such a host, set a number.
+`load_1m` is always `null`: with `load` the limit starts at `cores`, or at the
+last limit that the broker kept for the host, and does not go up. With `off` the
+order of the hosts for `any` uses the same value less the used slots. For a
+limit on such a host, set a number.
 
 **Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
 and the optional `"wait": true` (role `lease`). Another field, a bad label,

@@ -1093,8 +1093,10 @@ place and give `--agents-dir`.
 `coor agent init`, `new`, `run`, `service`, `list` and `soak` work on Windows
 with the same folder, log and state files. These things are different:
 
-- **Headless only.** `coor wrap` does not work on Windows, so `coor agent new
-  --mode wrap` is refused. Use WSL for a wrapped agent.
+- **Headless only.** `coor agent new --mode wrap` is refused on Windows. Use WSL
+  for a wrapped agent in a terminal. `coor wrap --headless` works on Windows
+  since 0.1.27, tested with a stand-in tool only. See
+  [Headless](wrap.md#headless).
 - **The tool must be an `.exe` program.** A `.cmd` or `.bat` file of npm is
   refused, because the prompt has more than one line. Install the native
   program of the tool. `git` must be on the PATH of your Windows user.
@@ -1122,5 +1124,6 @@ with the same folder, log and state files. These things are different:
   `max_swap_percent` have no effect.
 - **Build slots.** The host snapshot has no load on Windows, so `[host]
   build_limit = "load"` does not follow the load: the limit starts at the core
-  count and does not change. For a limit on Windows, set a number. See
+  count, or at the last limit that the broker kept for the host, and does not go
+  up. For a limit on Windows, set a number. See
   [protocol](protocol.md#30-build-slots).
