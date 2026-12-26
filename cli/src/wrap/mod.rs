@@ -6,6 +6,7 @@ pub mod config;
 pub mod deliver;
 pub mod deny;
 pub mod feed;
+pub mod headless;
 pub mod input;
 pub mod invisible;
 pub mod log_file;
@@ -20,8 +21,10 @@ pub mod pty;
 mod pty_keys;
 mod pty_start;
 mod raw;
+pub mod remote;
 pub mod report;
 pub mod screen;
+pub mod stop;
 pub mod write;
 
 use std::io::{IsTerminal, Write};
@@ -96,6 +99,11 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let tool = tool_name(&args);
     let profile = config.profile(&tool);
     let channel = args.deliver.unwrap_or(config.deliver) == Deliver::Channel;
+    if channel && args.headless {
+        return Err(CoorError::Config(
+            "--headless cannot use the channel delivery: claude shows a warning dialog at each start and no person can accept it. Give --deliver type".into(),
+        ));
+    }
     if channel {
         channel::session::check_tool(profile.as_ref(), &tool)?;
     }
@@ -140,6 +148,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         .type_when_busy(config.type_when_busy(profile.as_ref()))
         .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()))
         .queued_hint(pace::queued_hint(profile.as_ref()));
+    let remote_name = agent_id.clone();
     let me = Receiver {
         agent_id,
         now: 0,
@@ -191,6 +200,18 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         "held during a turn"
     };
     let (mut program, mut feed, mut session) = (args.program.clone(), rx, None);
+    if args.headless {
+        // Before the deny rules: their option takes each word after it.
+        let setting = if args.no_remote_control {
+            &remote::RemoteControl::Off
+        } else {
+            &config.remote_control
+        };
+        let (words, line) = remote::words(setting, profile.as_ref(), &tool, &program, &remote_name);
+        program.extend(words);
+        let _ = log.line(&line);
+        eprintln!("{line}");
+    }
     program.extend(guard.args);
     if channel {
         let options = channel::route::Options {
@@ -231,7 +252,16 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     });
     let _ = log.line(&start);
     eprintln!("{start}");
-    let child_env = child_env(&home, &log_path, &args.overrides);
+    let mut child_env = child_env(&home, &log_path, &args.overrides);
+    let screen_file = log_path.with_file_name(headless::SCREEN_FILE);
+    if args.headless {
+        let (key, value) = headless::TERM;
+        child_env.push((key.into(), value.into()));
+        for line in headless::start_lines(&tool, &screen_file) {
+            let _ = log.line(&line);
+            eprintln!("{line}");
+        }
+    }
     let mut note = |line: &str| {
         let _ = log.line(line);
     };
@@ -246,17 +276,27 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         before_enter: None,
         on_spawn: Some(Box::new(move || opener.open())),
     };
-    let raw = if std::io::stdin().is_terminal() {
+    let raw = if !args.headless && std::io::stdin().is_terminal() {
         Some(RawMode::on()?)
     } else {
         None
     };
-    let terminal = pty::Terminal {
-        input: Box::new(std::io::stdin()),
-        output: Box::new(std::io::stdout()),
-        size: Box::new(|| crossterm::terminal::size().ok()),
+    let (terminal, saver, stop) = if args.headless {
+        let stop = stop::install()?;
+        let (terminal, saver) = headless::terminal(screen_file, log.clone());
+        (terminal, Some(saver), Some(stop))
+    } else {
+        let terminal = pty::Terminal {
+            input: Box::new(std::io::stdin()),
+            output: Box::new(std::io::stdout()),
+            size: Box::new(|| crossterm::terminal::size().ok()),
+        };
+        (terminal, None, None)
     };
-    let outcome = pty::run_gated(run, terminal, pty_gate);
+    let outcome = pty::run_gated(run, terminal, pty_gate, stop);
+    if let Some(saver) = saver {
+        saver.finish();
+    }
     // The terminal of the user is restored before the end lines.
     drop(raw);
     let end = session.map(channel::session::Session::finish);

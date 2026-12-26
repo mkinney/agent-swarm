@@ -9,6 +9,7 @@ use crate::settings::{self, CONFIG_FILE};
 
 use super::deliver::QUIET_LIMIT;
 use super::deny::{self, DenyConfig};
+use super::remote::RemoteControl;
 use super::screen::Profile;
 
 /// The settings of `coor wrap`.
@@ -33,6 +34,8 @@ pub struct WrapConfig {
     pub preflight: bool,
     /// The commands that the tool refuses (#522).
     pub deny: DenyConfig,
+    /// Remote control of the tool, only with `--headless` (#678).
+    pub remote_control: RemoteControl,
 }
 
 /// `deliver` of `[wrap]` and `--deliver` (#480).
@@ -96,6 +99,7 @@ impl Default for WrapConfig {
             channel_wait: CHANNEL_WAIT,
             preflight: true,
             deny: DenyConfig::default(),
+            remote_control: RemoteControl::On,
         }
     }
 }
@@ -181,6 +185,7 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
             "preflight" => {
                 config.preflight = value.as_bool().ok_or("'preflight' must be true or false")?;
             }
+            "remote_control" => config.remote_control = RemoteControl::from_value(value)?,
             "deny" => config.deny = deny::parse(value)?,
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;
@@ -239,6 +244,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         paste_mark: None,
         dim_is_suggestion: false,
         bracketed_paste: false,
+        remote_control: None,
     };
     for (key, value) in table {
         match key.as_str() {
@@ -289,6 +295,15 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
                     .filter(|mark| !mark.trim().is_empty() && !mark.chars().any(char::is_control))
                     .ok_or_else(|| format!("'tool.{name}.paste_mark' must be visible text"))?;
                 profile.paste_mark = Some(mark.to_string());
+            }
+            "remote_control" => {
+                let option = value
+                    .as_str()
+                    .filter(|o| o.starts_with('-') && !o.chars().any(char::is_whitespace))
+                    .ok_or_else(|| {
+                        format!("'tool.{name}.remote_control' must be an option of the tool")
+                    })?;
+                profile.remote_control = Some(option.to_string());
             }
             _ => return Err(format!("unknown key 'tool.{name}.{key}'")),
         }

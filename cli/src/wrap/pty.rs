@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder};
+use portable_pty::native_pty_system;
 
 use crate::error::CoorError;
 
@@ -14,8 +14,9 @@ use super::feed::Feed;
 use super::input::Kind;
 use super::model::{self, Model};
 use super::pty_keys::{self, Keys, PASTE_OPEN};
-use super::pty_start::{attach, pty_error, pty_size, OnSpawn, DEFAULT_SIZE};
+use super::pty_start::{attach, command, pty_error, pty_size, OnSpawn, DEFAULT_SIZE};
 use super::screen::{Field, Profile};
+use super::stop;
 use super::write::{self, lock, Enter, Line, Way, Writer};
 
 /// The terminal of the user. A test gives its own parts.
@@ -115,14 +116,16 @@ fn trace_screen(note: &mut dyn FnMut(&str), shared: &Mutex<Shared>, profile: &Pr
 /// `writer` while it reads `shared`. Thus no thread waits for a lock while it
 /// holds the lock that the other thread waits for.
 pub fn run(run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
-    run_gated(run, terminal, None)
+    run_gated(run, terminal, None, None)
 }
 
-/// Run the program with an optional per-task preflight gate (#541).
+/// Run the program with an optional per-task preflight gate (#541). `stop`
+/// is asked at each tick: true ends the program and its children (#678).
 pub fn run_gated(
     mut run: Run,
     terminal: Terminal,
     mut gate: Option<super::preflight::Gate>,
+    stop: Option<stop::Asked>,
 ) -> Result<Outcome, CoorError> {
     let Terminal {
         input,
@@ -133,22 +136,10 @@ pub fn run_gated(
     let pair = native_pty_system()
         .openpty(pty_size(now_size))
         .map_err(|err| pty_error("open a pseudo-terminal", err))?;
-    let (name, args) = run
-        .program
-        .split_first()
-        .ok_or_else(|| CoorError::Usage("coor wrap needs a program".into()))?;
-    let mut command = CommandBuilder::new(name);
-    command.args(args);
-    for (key, value) in run.env {
-        command.env(key, value);
-    }
-    if let Ok(dir) = std::env::current_dir() {
-        command.cwd(dir);
-    }
     let mut child = pair
         .slave
-        .spawn_command(command)
-        .map_err(|err| pty_error(&format!("start '{name}'"), err))?;
+        .spawn_command(command(run.program, run.env)?)
+        .map_err(|err| pty_error(&format!("start '{}'", run.program[0]), err))?;
     drop(pair.slave);
     let (mut reader, writer) = attach(&*pair.master, run.on_spawn.take())?;
     let writer: Arc<Writer> = Arc::new(Mutex::new(writer));
@@ -198,6 +189,9 @@ pub fn run_gated(
             Ok(Some(status)) => break status,
             Ok(None) => {}
             Err(err) => return Err(pty_error("wait for the program", err)),
+        }
+        if stop.is_some_and(|asked| asked()) {
+            break stop::end(&mut *child, run.note);
         }
         if let Some(new) = model::usable(size()).filter(|new| *new != now_size) {
             now_size = new;

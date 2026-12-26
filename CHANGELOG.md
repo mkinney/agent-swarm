@@ -2,17 +2,6 @@
 
 ## Unreleased
 
-- **Changed: the host decides its build limit (#677).** `[host] build_limit` in
-  `config.toml` is `"off"`, a number or `"load"`. Update the broker first.
-  - **No setting is now `off`: the host has no limit.** A build slot is then
-    only a record of who builds where. Set `build_limit = "load"` to keep the
-    limit that the broker sets from the load.
-  - A number is now the limit. Before, a high load could set a lower one.
-  - `coor queue build take --any` still finds the host with the most room.
-  - `coor queue build list` prints `4 used (no limit)` for a host with `off`.
-    The JSON has a new field `mode`.
-  - On Windows coor does not measure the load, so `"load"` does not follow it:
-    the limit starts at the core count and does not change. Set a number there.
 - **New: a host reports how many builds it can start now (#679).** `coor queue
   build take --any` then orders the hosts by this number, not by a guess from
   the load. Update the broker first.
@@ -23,22 +12,141 @@
     refuses a slot.
   - The broker lists the new feature `free-builds`. `coor monitor` sends the
     number only to a broker with it.
-- **New (CLI): a headless agent runs on Windows (#676).** `coor agent init`,
-  `new`, `run` and `service` work on Windows with the same folder, log and state
-  files.
+
+## 0.1.27 (2026-12-26)
+
+**A host with no `build_limit` has no build limit any more (#677).** This starts
+when the new broker runs, also for a host with an older `coor`. If a host needs a
+limit, do these steps:
+
+1. **Before you update the broker**, set a number in `config.toml` in each
+   settings folder of that host. Each version of `coor` can read a number.
+
+   ```toml
+   [host]
+   build_limit = 4   # your number of build slots
+   ```
+
+2. Update the broker first, and then the CLI.
+3. If you want the old rule (the broker sets the limit from the load), change the
+   number to `"load"`. Do this only after you update the broker **and** the CLI of
+   each agent on the host.
+4. Look at the result with `coor queue build list`.
+
+Read the [upgrade notes](#upgrade-notes-0127) before you upgrade. This release has
+no new command. It has two new options, both of `coor wrap`: `--headless` and
+`--no-remote-control`.
+
+- **Changed: the host decides its build limit (#677, PR #680).** `build_limit` in
+  the `[host]` table of `config.toml` is `"off"`, a number or `"load"`.
+  - **No setting is now `off`: the host has no limit.** A build slot is then
+    only a record of who builds where.
+  - **A number is now the limit.** Before, a high load could set a lower one.
+  - **`"load"` is the old rule**, with the core count as the highest limit.
+  - The newest host report that has a setting counts. An agent with no setting
+    does not remove the setting of a different agent on the host.
+  - `coor queue build take --any` still finds the host with the most room.
+  - `coor queue build list` prints `4 used (no limit)` for a host with `off`.
+    The JSON has a new field `mode`.
+  - On Windows coor does not measure the load, so `"load"` does not follow it.
+    Set a number there.
+- **Fixed (CLI): each headless codex session stopped at its first command on
+  Linux (#682, PR #683).** `coor agent run` gave the sandbox of codex two lock
+  files of cargo as folders.
+  - The sessions now have their own cargo folder, `coor-sessions` in
+    `~/.cargo` (or `CARGO_HOME`). All codex sessions of a user share it. The
+    first build downloads its crates one time more.
+  - A file in the list of folders is refused before a session, with its path.
+  - After 5 sessions in a row that stop in less than 90 s with `RESULT:
+    STOPPED`, the loop waits longer each time, up to one hour. The status shows
+    the reason, and the holder of `coordinator:main` gets one line.
+  - The correction is not tested with the real sandbox of codex yet.
+- **New (CLI): a headless agent runs on Windows (#676, PR #681).** `coor agent
+  init`, `new`, `run` and `service` work on Windows with the same folder, log and
+  state files.
   - A stop ends the session and all its child processes and releases the leases.
   - `coor agent service` makes a task of the user in the Task Scheduler, without
-    administrator rights.
+    administrator rights. The task runs only while the user is logged in.
+  - The tool must be an `.exe` program. A `.cmd` or `.bat` file is refused.
   - `coor preflight` reads the free disk space and the memory on Windows. It
     does not measure the load and the swap there.
-  - `coor wrap` still needs Linux or macOS. See
+  - `coor agent new --mode wrap` still needs Linux or macOS. See
     [Windows](docs/agent.md#windows).
-- **Fixed: `coor council` said that a line counted when it did not (#673).**
+- **New (CLI): `coor wrap --headless` runs an interactive session with no
+  terminal (#678, PR #685).** A service manager or a session keeper can start it.
+  The tool runs in a terminal of 200x50 that only coor holds.
+  - Nudges, direct messages, the deny policy and the log work as before. The
+    channel delivery is refused.
+  - **Remote control is on** for a tool whose profile has an option for it (built
+    in: `claude`). A person with the login of the tool can then read and control
+    the session from a different device. `--no-remote-control`, or
+    `remote_control = false` in `[wrap]`, turns it off.
+  - The last screen is in `wrap/screen.txt` (mode 0600). It can hold secrets.
+  - SIGTERM ends the tool and its child processes. On Windows the end of coor
+    does this.
+  - A person must log in and accept the trust of the folder one time by hand.
+  - Remote control with a real `claude` is not tested yet. On Windows, only
+    `--headless` has a test, with a stand-in tool. See
+    [Headless](docs/wrap.md#headless).
+- **Fixed (CLI): `coor council` said that a line counted when it did not (#673,
+  PR #674).**
   - `reply` prints a `note:` line when a vote or a `withdraw` reaches the
-    broker after the end of the round. Before, a slow local clock hid this.
+    broker after the end of the round. The exit code stays 0. Before, a slow
+    local clock hid this.
   - `settle` gives exit 4 when a `CLOSE` reached the broker before its line,
     or stopped the vote at once. Before, it printed the line with exit 0.
   - A `seek` that stops after its first line names the id of the open council.
+
+### Upgrade notes (0.1.27)
+
+What you must do:
+
+- **Build limit.** Do the steps at the top of this section for each host that
+  needs a limit.
+  - **Do not set `"load"` or `"off"` too early.** A `coor` of 0.1.26 or older
+    cannot read a word there and sends no host report. An older broker refuses
+    the report.
+  - **On Windows, set a number.** With `"load"`, the limit starts at the core
+    count, or at the last limit that the broker kept, and does not go up.
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **Look at each headless codex agent.**
+  - Its clone must not be a git worktree: a clone whose `.git` is a file is
+    refused. Use a normal clone.
+  - For a private registry, make the file `credentials.toml` in `coor-sessions`.
+    Cargo does not read that file of the user in a session any more.
+- **Before a rollback to 0.1.26 or older**, change each `"load"` and `"off"` to a
+  number, and wait for the next host report (one comes every 5 minutes). Without
+  this, the older broker can give no build slot on that host.
+- **If you upgrade from 0.1.25 or older**, do the steps of the
+  [0.1.26 upgrade notes](#upgrade-notes-0126) too.
+
+What to look at:
+
+- **A host with a number** gives all of its slots, also when its load is high. If
+  the load made the limit lower before, set a lower number.
+- **A script that reads `coor queue build list --json`.** For a host with `off`,
+  `limit` and `max` are 999. Read `mode`.
+- **A script that uses `coor council settle`.** Exit 4 can now also mean that a
+  `CLOSE` stopped the council.
+- **Disk space.** `coor-sessions` has its own copy of the crates.
+
+What occurs with no step by a person:
+
+- **Stored records.** The form of the stored messages, leases and queues does not
+  change.
+- **Build slots in use** stay with their agents.
+
+Old and new versions together:
+
+- **No breaking protocol change.** The protocol stays 1. The two words for
+  `build_limit` in the host report and the field `mode` are additions.
+- **An older CLI with the new broker works.** For a host with no limit, its
+  `coor queue build list` prints `4/999 used (max 999)`.
+- **The new CLI with an older broker works** if `build_limit` is a number or is not
+  set. The limit then follows the rule of that broker.
 
 ## 0.1.26 (2026-12-25)
 

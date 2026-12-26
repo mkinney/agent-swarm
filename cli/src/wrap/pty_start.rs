@@ -2,7 +2,7 @@
 
 use std::io::{Read, Write};
 
-use portable_pty::{MasterPty, PtySize};
+use portable_pty::{CommandBuilder, MasterPty, PtySize};
 
 use crate::error::CoorError;
 
@@ -22,6 +22,26 @@ pub(super) fn pty_size((cols, rows): (u16, u16)) -> PtySize {
         pixel_width: 0,
         pixel_height: 0,
     }
+}
+
+/// The command of the program: its words, the added environment and the folder
+/// of coor.
+pub(super) fn command(
+    program: &[String],
+    env: &[(String, String)],
+) -> Result<CommandBuilder, CoorError> {
+    let (name, args) = program
+        .split_first()
+        .ok_or_else(|| CoorError::Usage("coor wrap needs a program".into()))?;
+    let mut command = CommandBuilder::new(name);
+    command.args(args);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    if let Ok(dir) = std::env::current_dir() {
+        command.cwd(dir);
+    }
+    Ok(command)
 }
 
 /// The two ends of the terminal of a program that started. `on_spawn` is
