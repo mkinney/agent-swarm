@@ -10,7 +10,7 @@ use super::config::Deliver;
 
 /// The usage text of `coor wrap`.
 pub const USAGE: &str = "\
-Usage: coor wrap [--tool <name>] [--deliver <type|channel>] [settings] -- <program> [args...]
+Usage: coor wrap [--tool <name>] [--deliver <type|channel>] [--headless [--no-remote-control]] [settings] -- <program> [args...]
 
 Run <program> (for example claude) in a pseudo-terminal of coor. The keys
 and the screen of the user pass through. coor runs the one monitor of the
@@ -35,6 +35,14 @@ is 0: no wait.
                   --dangerously-load-development-channels server:coor to the
                   program, and sends each line as a channel event. Accept
                   the warning dialog of claude at each start
+  --headless      run the tool in a terminal of 200x50 that only coor holds,
+                  for a service manager: stdin and stdout are not used. The
+                  last screen is in <home>/wrap/screen.txt. SIGTERM ends the
+                  tool and its child processes. Remote control is on when the
+                  profile has an option for it (built in: claude). Its name is
+                  the agent id, or 'remote_control' of [wrap]
+  --no-remote-control
+                  with --headless: no remote control
 
 The tool gets the deny policy of [wrap.deny]: a built-in baseline (no force
 push, no push to the default branch or to upstream, no gh merge or close, no
@@ -55,6 +63,10 @@ pub struct WrapArgs {
     pub tool: Option<String>,
     /// `--deliver`: it wins over `deliver` of `[wrap]` (#480).
     pub deliver: Option<Deliver>,
+    /// `--headless`: the tool runs in a terminal that only coor holds (#678).
+    pub headless: bool,
+    /// `--no-remote-control`: only with `--headless`.
+    pub no_remote_control: bool,
     pub program: Vec<String>,
 }
 
@@ -93,6 +105,14 @@ pub fn parse(words: &[String]) -> Result<Option<WrapArgs>, CoorError> {
                         CoorError::Usage("--deliver must be type or channel".into())
                     })?);
             }
+            "headless" => {
+                no_value(&name, &inline)?;
+                parsed.headless = true;
+            }
+            "no-remote-control" => {
+                no_value(&name, &inline)?;
+                parsed.no_remote_control = true;
+            }
             _ if settings_option(&mut parsed.overrides, &mut options, &name, inline.clone())? => {}
             _ => return Err(unknown("wrap", &name)),
         }
@@ -100,6 +120,12 @@ pub fn parse(words: &[String]) -> Result<Option<WrapArgs>, CoorError> {
     parsed.program = split.map(|at| words[at + 1..].to_vec()).unwrap_or_default();
     if parsed.program.is_empty() {
         return Err(usage());
+    }
+    if parsed.no_remote_control && !parsed.headless {
+        return Err(CoorError::Usage(
+            "--no-remote-control needs --headless: without it coor does not turn remote control on"
+                .into(),
+        ));
     }
     Ok(Some(parsed))
 }

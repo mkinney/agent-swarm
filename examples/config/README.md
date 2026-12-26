@@ -70,6 +70,7 @@ coor writes these files itself. Do not copy them between folders.
 | `host-label`, `host-usage-*.json` | The host label and the last preflight result of the host snapshot. |
 | `watch-*.txt` | The watched session file of `coor status set session --watch`. |
 | `wrap/monitor.log` | The log of the monitor of `coor wrap`. |
+| `wrap/screen.txt` | The last screen of the tool of `coor wrap --headless`. It can hold secrets. |
 | `jobs/` | The folders of `coor job run`. |
 
 The agent folder that `coor agent init <name>` makes has `agent.env` next to

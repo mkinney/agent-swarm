@@ -33,6 +33,9 @@ pub struct Profile {
     /// True when a line can go to the tool as a bracketed paste while the
     /// tool has mode 2004 on (#585). False: a line always goes as keys.
     pub bracketed_paste: bool,
+    /// The option of the tool that turns remote control on; the name of the
+    /// session follows it (#678). `None`: coor knows no such option.
+    pub remote_control: Option<String>,
 }
 
 impl Profile {
@@ -70,6 +73,7 @@ fn claude() -> Profile {
         // Measured with 2.1.354 to 2.1.356 (#585): fast keys leave old
         // text behind the paste mark, a bracketed paste does not.
         bracketed_paste: true,
+        remote_control: Some("--remote-control".into()),
     }
 }
 
@@ -93,6 +97,7 @@ fn codex() -> Profile {
         paste_mark: None,
         // The live profile types keys; a bracketed paste was not measured.
         bracketed_paste: false,
+        remote_control: None,
     }
 }
 

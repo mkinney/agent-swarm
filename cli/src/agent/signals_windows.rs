@@ -21,7 +21,8 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenThread, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED, THREAD_SUSPEND_RESUME,
+    GetCurrentProcess, OpenThread, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    THREAD_SUSPEND_RESUME,
 };
 
 use crate::error::CoorError;
@@ -191,6 +192,21 @@ impl Group {
             TerminateJobObject(self.job.as_raw_handle() as HANDLE, ENDED);
         }
     }
+}
+
+/// Put this process in a job that ends with it: each process that it starts
+/// from now on is a member. Only this process holds the handle, so Windows
+/// ends the members when it ends in any way (#678, `coor wrap --headless`).
+pub fn tie_own_children() -> io::Result<()> {
+    let group = Group::make()?;
+    // SAFETY: the job is open, and GetCurrentProcess gives a handle that is
+    // always valid and needs no close.
+    check(unsafe {
+        AssignProcessToJobObject(group.job.as_raw_handle() as HANDLE, GetCurrentProcess())
+    })?;
+    // A close of the handle now would end this process too.
+    std::mem::forget(group);
+    Ok(())
 }
 
 /// Let the threads of a process that started suspended run. The standard
