@@ -82,6 +82,16 @@ fn the_file_has_the_last_screen_and_only_the_user_can_read_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_part_of_a_file_that_a_stopped_coor_left_is_not_in_the_screen() {
+    let dir = folder("left");
+    let file = dir.join(SCREEN_FILE);
+    std::fs::write(file.with_extension("new"), "a part of an old screen").unwrap();
+    save(&file, "screen\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "screen\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symbolic_link_at_the_name_of_the_file_is_replaced_and_not_followed() {

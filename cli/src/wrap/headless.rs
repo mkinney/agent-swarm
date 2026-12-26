@@ -153,11 +153,15 @@ impl Saver {
 }
 
 /// Write the file as a new private file, then move it to its name: a reader
-/// never sees a part of a screen.
+/// never sees a part of a screen. A file that a stopped coor left goes first:
+/// on Windows, `set_len` on the append handle is refused.
 fn save(path: &Path, text: &str) -> std::io::Result<()> {
     let new = path.with_extension("new");
+    match std::fs::remove_file(&new) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
+        _ => {}
+    }
     let mut file = log_file::open_private(&new)?;
-    file.set_len(0)?;
     file.write_all(text.as_bytes())?;
     drop(file);
     std::fs::rename(&new, path)
