@@ -13,6 +13,16 @@
     The JSON has a new field `mode`.
   - On Windows coor does not measure the load, so `"load"` does not follow it:
     the limit starts at the core count and does not change. Set a number there.
+- **New: a host reports how many builds it can start now (#679).** `coor queue
+  build take --any` then orders the hosts by this number, not by a guess from
+  the load. Update the broker first.
+  - Set `[host] free_builds = "buildq"` in `config.toml` for a host with
+    [buildq](https://github.com/NeoTech/buildq). For a different build queue,
+    set the words of a command that prints one whole number.
+  - Without the setting nothing changes. The number never sets a limit and never
+    refuses a slot.
+  - The broker lists the new feature `free-builds`. `coor monitor` sends the
+    number only to a broker with it.
 - **New (CLI): a headless agent runs on Windows (#676).** `coor agent init`,
   `new`, `run` and `service` work on Windows with the same folder, log and state
   files.
