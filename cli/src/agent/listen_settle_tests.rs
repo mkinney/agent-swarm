@@ -3,10 +3,11 @@
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use super::{Drain, Event, SETTLE, SETTLE_MAX};
+use super::{Drain, Event, Rest, SETTLE, SETTLE_MAX};
 
 struct Count {
     rx: Receiver<Event>,
+    rest: Rest,
     taken: usize,
     /// The time that one event needs, as a slow lease lookup.
     work: Duration,
@@ -23,6 +24,9 @@ impl Drain for Count {
         std::thread::sleep(self.work);
     }
     fn beat(&self) {}
+    fn rest_left(&self, quiet: Duration) -> Duration {
+        self.rest.left(quiet)
+    }
     fn end_old_holds(&mut self) {
         self.ended_after = Some(self.taken);
     }
@@ -32,8 +36,11 @@ impl Drain for Count {
 /// write), and it waits until the loop took each line.
 fn slow(lines: usize, gap: Duration) -> Count {
     let (tx, rx) = mpsc::sync_channel(0);
+    let rest = Rest::default();
+    let monitor = rest.clone();
     std::thread::spawn(move || {
         for n in 0..lines {
+            let _working = monitor.working();
             if tx.send(Event::Line(format!("line {n}"))).is_err() {
                 return;
             }
@@ -44,6 +51,7 @@ fn slow(lines: usize, gap: Duration) -> Count {
     });
     Count {
         rx,
+        rest,
         taken: 0,
         work: Duration::ZERO,
         ended_after: None,
@@ -56,6 +64,27 @@ fn the_quiet_drain_takes_a_line_that_comes_after_a_slow_cursor_write() {
     count.settle_for(SETTLE, SETTLE_MAX);
     assert_eq!(count.taken, 4);
     assert_eq!(count.ended_after, Some(4));
+}
+
+/// Issue #688: on a slow disk one cursor write needed more than the quiet
+/// time. The drain ended, and a session started before the HOLD behind it.
+#[test]
+fn a_cursor_write_longer_than_the_quiet_time_does_not_end_the_quiet_drain() {
+    let mut count = slow(3, SETTLE * 3);
+    count.settle_for(SETTLE, Duration::from_secs(60));
+    assert_eq!(count.taken, 3);
+    assert_eq!(count.ended_after, Some(3));
+}
+
+/// A monitor that waits for a frame ends the drain after the quiet time: the
+/// drain does not wait for its limit.
+#[test]
+fn a_monitor_at_rest_ends_the_quiet_drain() {
+    let mut count = slow(1, Duration::ZERO);
+    let start = Instant::now();
+    count.settle_for(SETTLE, Duration::from_secs(60));
+    assert_eq!(count.taken, 1);
+    assert!(start.elapsed() < Duration::from_secs(30));
 }
 
 #[test]

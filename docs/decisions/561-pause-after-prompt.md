@@ -23,7 +23,8 @@ overrule each entry.
 
 ## 561.2 Wait 250 ms for the next monitor line
 
-- **Status**: proposed.
+- **Status**: replaced in part by `688-monitor-rest.md`: a slow cursor write
+  does not end the wait, and the monitor has a rest signal.
 - **Chosen**: before the last check, the loop takes monitor lines until
   250 ms pass with no line, or for 5 s in total (`Loop::settle`).
   The loop takes no line after the 5 s, also when each line needs a slow

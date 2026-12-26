@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `coor agent run` could start a session although a `HOLD` waited behind
+  other messages, when one cursor write on a slow disk needed more than 250 ms
+  (#688). The quiet time of the last check before a session now counts only
+  while the monitor waits for a frame. The limit of 5 s in total stays.
+
 ## 0.1.27 (2026-12-26)
 
 **A host with no `build_limit` has no build limit any more (#677).** This starts

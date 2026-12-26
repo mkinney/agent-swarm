@@ -27,35 +27,17 @@ mod jitter;
 mod print;
 #[path = "monitor_replay.rs"]
 mod replay;
+#[path = "monitor_rest.rs"]
+mod rest;
+#[path = "monitor_timings.rs"]
+mod timings;
 use jitter::with_jitter;
 use replay::CatchUp;
+pub use rest::Rest;
+pub use timings::Timings;
 
 /// The longest wait of one read. It bounds the time to see a dead stream.
 const MAX_READ_WAIT: Duration = Duration::from_secs(30);
-
-/// The times of the monitor loop. Tests use short values.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Timings {
-    /// The time between heartbeats (docs/protocol.md: 5 minutes).
-    pub heartbeat: Duration,
-    /// The first wait before a reconnect.
-    pub backoff_min: Duration,
-    /// The longest wait before a reconnect.
-    pub backoff_max: Duration,
-    /// The limit of the TCP connection and of the stream handshake.
-    pub connect: Duration,
-}
-
-impl Default for Timings {
-    fn default() -> Timings {
-        Timings {
-            heartbeat: Duration::from_secs(300),
-            backoff_min: Duration::from_secs(1),
-            backoff_max: Duration::from_secs(60),
-            connect: Duration::from_secs(15),
-        }
-    }
-}
 
 /// What `coor monitor` does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -83,6 +65,8 @@ pub struct MonitorOptions {
     /// `--release-on-hold` (#528): release the work leases and the build slots while a
     /// stopping hold is in force and no session watch record exists.
     pub release_on_hold: bool,
+    /// `coor agent run` (#688): shows if the monitor works or waits for a frame.
+    pub rest: Option<Rest>,
 }
 
 struct Session<'a> {
@@ -110,6 +94,7 @@ struct Session<'a> {
     watch: crate::watch::MonitorWatch,
     /// Issue #528: the stopping holds of `--release-on-hold`.
     hold: hold::HoldRelease,
+    rest: Rest,
     out: &'a mut dyn Write,
     diag: &'a mut dyn Write,
 }
@@ -148,6 +133,7 @@ pub fn run(
         host: host_poll::MonitorHost::default(),
         watch: crate::watch::MonitorWatch::default(),
         hold: hold::HoldRelease::new(options.release_on_hold, settings)?,
+        rest: options.rest.clone().unwrap_or_default(),
         out,
         diag,
     };
@@ -166,6 +152,7 @@ pub fn run(
         };
         // A cursor far behind: page the backlog, then subscribe again (#318).
         let err = if replay::is_backlog_refusal(&err) {
+            let _working = session.rest.working();
             match session.catch_up() {
                 Ok(CatchUp::Done) => return Ok(()),
                 Ok(CatchUp::Moved) => continue,
@@ -290,6 +277,7 @@ impl Session<'_> {
                     ))
                 }
                 Incoming::Text(text) => {
+                    let _working = self.rest.working();
                     self.healthy = true;
                     last_seen = Instant::now();
                     if self.on_frame(&text)? {
