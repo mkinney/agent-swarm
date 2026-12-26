@@ -12,6 +12,10 @@
     refuses a slot.
   - The broker lists the new feature `free-builds`. `coor monitor` sends the
     number only to a broker with it.
+- Fix: `coor agent run` could start a session although a `HOLD` waited behind
+  other messages, when one cursor write on a slow disk needed more than 250 ms
+  (#688). The quiet time of the last check before a session now counts only
+  while the monitor waits for a frame. The limit of 5 s in total stays.
 
 ## 0.1.27 (2026-12-26)
 
@@ -118,8 +122,14 @@ What you must do:
   - For a private registry, make the file `credentials.toml` in `coor-sessions`.
     Cargo does not read that file of the user in a session any more.
 - **Before a rollback to 0.1.26 or older**, change each `"load"` and `"off"` to a
-  number, and wait for the next host report (one comes every 5 minutes). Without
-  this, the older broker can give no build slot on that host.
+  number, and wait for the next host report (one comes every 5 minutes). Then do
+  the rollback.
+  - Without this, the older broker can answer HTTP 500 to **each build call of
+    the channel**, also for the other hosts. This occurs when no build call came
+    after the last report with a word. In the other case, it only gives no build
+    slot on that host.
+  - To repair it after the rollback, set the number (or remove the setting) on
+    that host. The next host report ends the errors.
 - **If you upgrade from 0.1.25 or older**, do the steps of the
   [0.1.26 upgrade notes](#upgrade-notes-0126) too.
 

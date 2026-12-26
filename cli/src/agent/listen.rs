@@ -1,13 +1,13 @@
 //! The monitor of `coor agent run` (NeoTech/agent-swarm#330) in a thread of the same process: its lines come to the loop over a channel; the loop applies the stop words and writes the inbox file of the next session.
 
 use std::io::Write;
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::credentials::Token;
-use crate::monitor::{self, MonitorOptions};
+use crate::monitor::{self, MonitorOptions, Rest};
 use crate::settings::Settings;
 
 use super::holds::{self, Effect};
@@ -57,8 +57,9 @@ impl Write for Sink {
     }
 }
 
-/// Start the one monitor of the agent. It ends with the process.
-pub fn start(settings: Settings, token: Token) -> Receiver<Event> {
+/// Start the one monitor of the agent. It ends with the process. `rest` shows
+/// if it works on a frame (#688).
+pub fn start(settings: Settings, token: Token, rest: Rest) -> Receiver<Event> {
     // A rendezvous channel: a send returns only when the loop took the
     // line, and the monitor moves its cursor only after the send. So a line
     // that the loop did not take is read again after a restart.
@@ -69,6 +70,7 @@ pub fn start(settings: Settings, token: Token) -> Receiver<Event> {
             no_status: true,
             // Issue #463: the loop gets the lines only in its inbox, so presence says agent-run.
             client_kind: crate::client_kind::ClientKind::AgentRun,
+            rest: Some(rest),
             ..MonitorOptions::default()
         };
         let mut out = Sink {
@@ -106,6 +108,10 @@ pub(super) trait Drain {
     fn beat(&self);
     /// End the holds that are too old.
     fn end_old_holds(&mut self);
+    /// The time until the monitor waited `quiet` for a frame ([`Rest::left`]).
+    fn rest_left(&self, _quiet: Duration) -> Duration {
+        Duration::ZERO
+    }
 
     /// Handle each waiting event. The heartbeat comes after each event too,
     /// so a stream of events with no pause and no log line still gets a
@@ -132,17 +138,31 @@ pub(super) trait Drain {
     /// then end old holds. No event is taken after `max`: one event can need
     /// a slow call to the broker. An event that is not taken stays in the
     /// monitor for the next drain.
+    ///
+    /// The quiet time counts only while the monitor waits for a frame (#688):
+    /// a slow cursor write is not a pause of the stream, and a hold can be the
+    /// next frame.
     fn settle_for(&mut self, quiet: Duration, max: Duration) {
         let end = Instant::now() + max;
+        let mut wait = quiet;
         loop {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
             }
-            let Ok(event) = self.events().recv_timeout(quiet.min(left)) else {
-                break;
-            };
-            self.handle(event);
+            match self.events().recv_timeout(wait.min(left)) {
+                Ok(event) => {
+                    self.handle(event);
+                    wait = quiet;
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    wait = self.rest_left(quiet);
+                    if wait.is_zero() {
+                        break;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
             self.beat();
         }
         self.beat();
@@ -161,6 +181,10 @@ const SETTLE_MAX: Duration = Duration::from_secs(5);
 impl Drain for Loop<'_> {
     fn events(&self) -> &Receiver<Event> {
         &self.events
+    }
+
+    fn rest_left(&self, quiet: Duration) -> Duration {
+        self.rest.left(quiet)
     }
 
     fn handle(&mut self, event: Event) {
@@ -216,8 +240,8 @@ impl Loop<'_> {
 
     /// [`Loop::pump`] for the last pause check before a session (#561): the
     /// monitor keeps its cursor on the disk between two lines, so a hold can
-    /// come some time after the line before it. This waits up to [`SETTLE`]
-    /// for each next line, and [`SETTLE_MAX`] in total. One event that already
+    /// come some time after the line before it. This waits until the monitor got
+    /// no frame for [`SETTLE`], and [`SETTLE_MAX`] in total. One event that already
     /// waits when the limit ends is taken too (#576).
     pub fn settle(&mut self) {
         self.settle_bounded(SETTLE, SETTLE_MAX);
