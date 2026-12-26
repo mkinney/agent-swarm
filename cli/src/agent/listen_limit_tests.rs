@@ -84,6 +84,7 @@ fn open_at(root: &std::path::Path, broker: &str) -> (Loop<'static>, mpsc::SyncSe
         client,
         log,
         events: rx,
+        rest: Default::default(),
         holds: Holds::default(),
         env: &no_env,
         agent_env: AgentEnv::default(),

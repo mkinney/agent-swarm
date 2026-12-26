@@ -10,6 +10,7 @@ use crate::credentials;
 use crate::cursor::Cursor;
 use crate::error::CoorError;
 use crate::http::Client;
+use crate::monitor::Rest;
 use crate::preflight_tool::Tool;
 use crate::settings::{self, Overrides};
 use crate::status::{self, Action};
@@ -45,6 +46,7 @@ pub struct Loop<'a> {
     pub client: Client,
     pub log: Log,
     pub events: Receiver<Event>,
+    pub rest: Rest, // #688: shows if the monitor works on a frame
     pub holds: Holds,
     pub env: &'a dyn Fn(&str) -> Option<String>,
     pub agent_env: AgentEnv,
@@ -140,13 +142,15 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
     }
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     let log = Log::new(&layout.root, token.clone());
-    let events = listen::start(settings, token);
+    let rest = Rest::default();
+    let events = listen::start(settings, token, rest.clone());
     let mut agent = Loop {
         layout,
         me,
         client,
         log,
         events,
+        rest,
         holds,
         env,
         agent_env,
