@@ -71,6 +71,24 @@ fn help_and_bad_lines() {
 }
 
 #[test]
+fn the_headless_flags() {
+    let args = |list: &[&str]| parse(&words(list));
+    let plain = args(&["--", "claude"]).unwrap().unwrap();
+    assert!(!plain.headless && !plain.no_remote_control);
+    let on = args(&["--headless", "--", "claude"]).unwrap().unwrap();
+    assert!(on.headless && !on.no_remote_control);
+    let both = ["--no-remote-control", "--headless", "--", "claude"];
+    assert!(args(&both).unwrap().unwrap().no_remote_control);
+    for bad in [
+        vec!["--no-remote-control", "--", "claude"],
+        vec!["--headless=yes", "--", "claude"],
+        vec!["--headless", "--no-remote-control=x", "--", "claude"],
+    ] {
+        assert_eq!(args(&bad).unwrap_err().exit_code(), 2, "{bad:?}");
+    }
+}
+
+#[test]
 fn the_tool_name_is_the_file_name_of_the_program() {
     let args = |list: &[&str]| parse(&words(list)).unwrap().unwrap();
     assert_eq!(tool_name(&args(&["--", "claude"])), "claude");

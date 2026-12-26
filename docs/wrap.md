@@ -8,7 +8,7 @@ tool, so that an idle session reads its messages. An operator does not have
 to relay them.
 
 ```text
-coor wrap [--tool <tool>] [--deliver <type|channel>] [settings] -- <program> [args...]
+coor wrap [--tool <tool>] [--deliver <type|channel>] [--headless [--no-remote-control]] [settings] -- <program> [args...]
 ```
 
 To make the folder of a wrapped agent (its COOR_HOME, token, `[wrap]` table,
@@ -26,6 +26,9 @@ work folder, skill and a start script) in one step, use
   `deliver` of `[wrap]`, else `type`. `channel` sends each line as a Claude
   Code channel event and types nothing (see
   [Channel delivery](#channel-delivery)). Only for the `claude` profile.
+- `--headless`: run the tool in a terminal that only coor holds (see
+  [Headless](#headless)). `--no-remote-control` then turns the remote control of
+  the tool off.
 - `[settings]`: `--home`, `--worker-url`, `--channel` and `--agent-id`, as for
   each command. The settings folder is `--home`, then `COOR_HOME`, then
   `~/.coor`. The folder needs an agent id and a token for the channel.
@@ -1023,6 +1026,73 @@ claude by hand, with a test channel and a throwaway agent:
 5. Start once without the dialog answer in `channel_wait` seconds: the log
    gets the change to typed input, and the next message is typed.
 
+## Headless
+
+`coor wrap --headless` (NeoTech/agent-swarm#678) runs the same interactive
+session in a terminal that only coor holds. It needs no terminal on stdin and
+stdout, so systemd, launchd, the Task Scheduler or a session keeper can start
+it:
+
+```sh
+coor wrap --headless --home ~/agents/<name>/coor -- claude
+```
+
+The conversation stays, because the tool runs one time. `coor agent run` is
+different: it starts a new print session for each round. Nudges, direct
+messages, the deny policy and the log work as in a normal wrap.
+
+- **Before the first start**, a person must do these steps one time by hand, as
+  the same user: start the tool in a normal terminal in the work folder, log in,
+  and accept the question about the trust of the folder. Nobody can answer a
+  dialog later. While one shows, coor types nothing. The start writes these
+  steps to the log.
+- The window has a fixed size of 200 columns and 50 rows, and the tool gets
+  `TERM=xterm-256color`.
+- **The last screen** is in `<home>/wrap/screen.txt`. coor writes it at most one
+  time each second, when the screen changed, and at the end. The file stays
+  after the end. **It can hold secrets**: its mode is 0600, and coor never sends
+  it to the broker.
+- **The stop.** SIGTERM, SIGINT or SIGHUP ends the tool and its child processes.
+  What still runs after 10 seconds gets SIGKILL. coor then exits with 0. On
+  Windows, the end of coor in any way (also the stop of the task) ends the tool
+  and each process that it started, at once.
+- On Unix, a process that left its parent and its process group before the stop
+  is not found. systemd ends it with the unit.
+- Channel delivery is refused (exit 2): its warning dialog needs a person at
+  each start. Give `--deliver type`.
+
+### Remote control
+
+With `--headless`, coor turns on the remote control of the tool when the profile
+has an option for it. The built-in `claude` profile has `--remote-control`. coor
+adds this option and the name of the session to the program words. The name is
+the agent id. Each other tool starts without it, and the log says so.
+
+```toml
+[wrap]
+remote_control = "build box"   # a name, true (the default: the agent id) or false
+```
+
+- `--no-remote-control` turns it off for one start.
+- With remote control, a person with the login of the tool can read and control
+  the session from a different device. Turn it off if you do not want this.
+- A start script must pass the added options: end it with
+  `exec claude ... "$@"`.
+- A profile `claude` in `config.toml` replaces the built-in one, so set
+  `remote_control = "--remote-control"` in `[wrap.tool.claude]` too.
+- coor cannot see if the tool is connected. Look at `screen.txt`.
+
+### Check remote control by hand
+
+The tests use a stand-in tool. A real claude in the hidden terminal is not
+tested yet. To check it:
+
+1. Do the steps of a person above, then run
+   `coor wrap --headless --home <folder> -- claude` as a service.
+2. Open the session with the name of the agent on a different device, and send
+   one message. `screen.txt` shows it.
+3. Turn the network off for some minutes and on again. Send a second message.
+
 ## Tool profiles
 
 A profile tells coor how the input field of one tool looks on the screen. The
@@ -1052,6 +1122,7 @@ hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any 
 paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
 dim_is_suggestion = false     # true: dim text alone in the field is a suggestion; the field is empty
 bracketed_paste = false       # true: a line goes as a bracketed paste while the tool has mode 2004 on
+remote_control = "--remote"   # the option for remote control with --headless; the name follows it
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -1101,6 +1172,9 @@ bracketed_paste = false       # true: a line goes as a bracketed paste while the
   `config.toml` replaces the built-in one, so set it there too. Test a new
   tool: paste a short and a long line, and check that the field shows the
   text or one mark that matches `paste_mark`.
+- `remote_control`: the option of the tool that turns remote control on (#678,
+  see [Remote control](#remote-control)). coor uses it only with `--headless`
+  and gives the name of the session as the next word. Default: none.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool
@@ -1172,8 +1246,8 @@ that report (`cli/src/wrap/screen_codex_tests.rs`,
 
 ## Limits
 
-- Not exercised on Windows. The pseudo-terminal library supports Windows, but
-  no test ran there.
+- On Windows, only `--headless` has a test, with a stand-in tool. A normal
+  `coor wrap` in a terminal of the user is not exercised there.
 - A profile reads the screen. A new version of a tool can change the screen.
   Then coor finds no empty input field and types nothing: it fails closed.
   The messages stay in the log.

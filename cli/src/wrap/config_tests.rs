@@ -129,6 +129,24 @@ fn the_paste_switch_of_a_profile() {
 }
 
 #[test]
+fn the_remote_control_option_of_a_profile() {
+    // #678: built in for claude; a profile of the file must set it.
+    let option = |text: &str, tool: &str| read(text).unwrap().profile(tool).unwrap().remote_control;
+    assert_eq!(option("", "claude").as_deref(), Some("--remote-control"));
+    assert_eq!(option("", "codex"), None);
+    assert_eq!(option("[tool.claude]\nprompt = \"❯\"\n", "claude"), None);
+    let set = "[tool.x]\nprompt = \"a\"\nremote_control = \"--remote\"\n";
+    assert_eq!(option(set, "x").as_deref(), Some("--remote"));
+    for bad in ["true", "\"\"", "\"remote\"", "\"--a b\""] {
+        let text = format!("[tool.x]\nprompt = \"a\"\nremote_control = {bad}\n");
+        assert!(read(&text).is_err(), "{text}");
+    }
+    assert_eq!(read("").unwrap().remote_control, RemoteControl::On);
+    let off = read("remote_control = false").unwrap();
+    assert_eq!(off.remote_control, RemoteControl::Off);
+}
+
+#[test]
 fn both_console_spellings_give_the_sender_of_the_broker() {
     let config = read("direct_from = [\"web-console-ann\", \"web-console:bob\"]").unwrap();
     assert_eq!(config.direct_from, ["web-console-ann", "web-console-bob"]);

@@ -23,6 +23,19 @@
     does not measure the load and the swap there.
   - `coor wrap` still needs Linux or macOS. See
     [Windows](docs/agent.md#windows).
+- **New (CLI): `coor wrap --headless` runs an interactive session with no
+  terminal (#678).** A service manager or a session keeper can start it. The tool
+  runs in a terminal of 200x50 that only coor holds.
+  - Nudges, direct messages, the deny policy and the log work as before.
+  - Remote control is on for a tool whose profile has an option for it (built in:
+    `claude`). `--no-remote-control` or `remote_control = false` in `[wrap]` turns
+    it off.
+  - The last screen is in `wrap/screen.txt` (mode 0600). It can hold secrets.
+  - SIGTERM ends the tool and its child processes. On Windows the end of coor
+    does this.
+  - A person must log in and accept the trust of the folder one time by hand.
+  - Remote control with a real `claude` is not tested yet. See
+    [Headless](docs/wrap.md#headless).
 - **Fixed: `coor council` said that a line counted when it did not (#673).**
   - `reply` prints a `note:` line when a vote or a `withdraw` reaches the
     broker after the end of the round. Before, a slow local clock hid this.
